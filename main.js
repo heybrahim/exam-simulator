@@ -7,7 +7,8 @@
  *   ### Question 1.1 [5]          -> question worth 5 points; text below = question text
  *   ### Question 1.2 [10] {code}  -> monospace answer box, Tab inserts 4 spaces
  *   %% comments %% are hidden during the exam.
- * German keywords (type: klausurpool, # Klausur:, modul, klausur_punkte, min_pro_punkt, ausgabe) are accepted as well.
+ * Optional frontmatter: order (position in the overview), hide_exams (comma-separated title prefixes to hide), aids (allowed aids shown at start).
+ * German keywords (type: klausurpool, # Klausur:, modul, klausur_punkte, min_pro_punkt, ausgabe, reihenfolge, ausblenden, hilfsmittel) are accepted as well.
  *
  * Grading: fill in "Points earned: <n>" under every question of the attempt note (by hand or with an AI assistant).
  * Review schedule per task: < 70 % -> next day, 70-89 % -> +3 days, >= 90 % -> +7 days, twice in a row >= 95 % -> +14 days.
@@ -30,6 +31,7 @@ const STR = {
     noExam: "No exam running. Open the overview with the command \"Open overview\".",
     page: (a, b) => `Page ${a} of ${b}`,
     timeLeft: "Time left",
+    aidsLabel: "Aids: ",
     submitExam: "Submit exam",
     overview: "Overview",
     legend: "green = answered · yellow = partly · ⚑ = flagged",
@@ -80,7 +82,7 @@ const STR = {
     ptsMin: (p, m) => `${p} pts · ${m} min`,
     noTasks: "No tasks in this pool.", nothing: "Nothing to select.",
     reviewTitle: (d, n) => `Review ${d} (${n} due)`,
-    startText: (n, p, m) => `${n} task(s) · ${p} points · time limit ${m} min\nNo aids. The clock keeps running even if you close the tab or Obsidian.\nThe exam is submitted automatically when the time is up.`,
+    startText: (n, p, m, a) => `${n} task(s) · ${p} points · time limit ${m} min\n${a ? "Allowed aids: " + a + "." : "No aids."} The clock keeps running even if you close the tab or Obsidian.\nThe exam is submitted automatically when the time is up.`,
     startOk: "Start exam",
     submitted: p => `Submitted. Grade the attempt in ${p}: fill in "Points earned" under every question.`,
     writeErr: "Exam Simulator: the attempt could not be saved, see the developer console.",
@@ -98,6 +100,7 @@ const STR = {
     noExam: "Keine laufende Klausur. Übersicht öffnen mit dem Befehl „Übersicht öffnen“.",
     page: (a, b) => `Seite ${a} von ${b}`,
     timeLeft: "Verbleibende Zeit",
+    aidsLabel: "Hilfsmittel: ",
     submitExam: "Klausur abgeben",
     overview: "Übersicht",
     legend: "grün = beantwortet · gelb = teilweise · ⚑ = markiert",
@@ -148,7 +151,7 @@ const STR = {
     ptsMin: (p, m) => `${p} P · ${m} Min.`,
     noTasks: "Keine Aufgaben im Pool.", nothing: "Nichts auszuwählen.",
     reviewTitle: (d, n) => `Wiederholung ${d} (${n} fällig)`,
-    startText: (n, p, m) => `${n} Aufgabe(n) · ${p} Punkte · Bearbeitungszeit ${m} Min.\nKeine Hilfsmittel. Die Zeit läuft weiter, auch wenn du den Tab oder Obsidian schließt.\nBei Ablauf wird automatisch abgegeben.`,
+    startText: (n, p, m, a) => `${n} Aufgabe(n) · ${p} Punkte · Bearbeitungszeit ${m} Min.\n${a ? "Erlaubte Hilfsmittel: " + a + "." : "Keine Hilfsmittel."} Die Zeit läuft weiter, auch wenn du den Tab oder Obsidian schließt.\nBei Ablauf wird automatisch abgegeben.`,
     startOk: "Klausur beginnen",
     submitted: p => `Abgegeben. Bewerten in ${p}: bei jeder Frage „Erreichte Punkte“ eintragen.`,
     writeErr: "Exam Simulator: Versuch konnte nicht gespeichert werden, siehe Entwicklerkonsole.",
@@ -350,6 +353,7 @@ class ExamView extends ItemView {
     const brand = top.createDiv("xs-brand");
     brand.createDiv({ cls: "xs-logo", text: T("appName") });
     brand.createDiv({ cls: "xs-title", text: `${st.module ? st.module + " · " : ""}${st.title}` });
+    if (st.aids) brand.createDiv({ cls: "xs-aids", text: T("aidsLabel") + st.aids });
     top.createDiv("xs-mid").createDiv({ cls: "xs-page", text: T("page", st.current + 1, st.tasks.length) });
     const right = top.createDiv("xs-right");
     const timeBox = right.createDiv("xs-timebox");
@@ -596,8 +600,9 @@ module.exports = class ExamSimulatorPlugin extends Plugin {
 
   fmOf(f) { return this.app.metadataCache.getFileCache(f)?.frontmatter || {}; }
   pools() {
+    const ord = f => num(pick(this.fmOf(f), "order", "reihenfolge"), 999);
     return this.app.vault.getMarkdownFiles().filter(f => POOL_TYPES.includes(String(this.fmOf(f).type).toLowerCase()))
-      .sort((a, b) => a.path.localeCompare(b.path));
+      .sort((a, b) => ord(a) - ord(b) || a.path.localeCompare(b.path));
   }
   moduleName(file, fm) { return pick(fm, "module", "modul", "course") || (file.parent && file.parent.path !== "/" ? file.parent.name : file.basename); }
 
@@ -605,6 +610,10 @@ module.exports = class ExamSimulatorPlugin extends Plugin {
     const pool = parsePool(await this.app.vault.read(file), file.basename);
     pool.mpp = num(pick(pool.fm, "minutes_per_point", "min_pro_punkt"), this.settings.minPerPoint) || 1;
     pool.module = this.moduleName(file, pool.fm);
+    pool.order = num(pick(pool.fm, "order", "reihenfolge"), 999);
+    pool.aids = pick(pool.fm, "aids", "hilfsmittel") || "";
+    const hide = String(pick(pool.fm, "hide_exams", "ausblenden") || "").split(/[;,]/).map(x => x.trim().toLowerCase()).filter(Boolean);
+    if (hide.length) pool.exams = pool.exams.filter(e => !hide.some(h => e.title.toLowerCase().startsWith(h)));
     pool.target = num(pick(pool.fm, "exam_points", "klausur_punkte"), 0) || Math.max(0, ...pool.exams.map(e => e.points));
     return pool;
   }
@@ -650,7 +659,7 @@ module.exports = class ExamSimulatorPlugin extends Plugin {
       ungraded.sort((a, b) => b.stat.ctime - a.stat.ctime);
       out.push({ file, pool, module: pool.module, mpp: pool.mpp, target: pool.target, rows, ungraded });
     }
-    return out.sort((a, b) => String(a.module).localeCompare(String(b.module)));
+    return out.sort((a, b) => a.pool.order - b.pool.order || String(a.module).localeCompare(String(b.module)));
   }
 
   async openDashboard() {
@@ -721,14 +730,14 @@ module.exports = class ExamSimulatorPlugin extends Plugin {
     const points = tasks.reduce((a, b) => a + b.points, 0);
     const minutes = Math.round(points * mpp * 10) / 10;
     const module = pool.module || this.moduleName(file, pool.fm || {});
-    new ConfirmModal(this.app, `${module} · ${title}`, T("startText", tasks.length, points, minutes), T("startOk"), async () => {
+    new ConfirmModal(this.app, `${module} · ${title}`, T("startText", tasks.length, points, minutes, pool.aids), T("startOk"), async () => {
       const now = Date.now();
       const base = file.parent && file.parent.path !== "/" ? file.parent.path + "/" : "";
       const fm = pool.fm || {};
       const folder = normalizePath(this.settings.outFolder || pick(fm, "output", "ausgabe") || (base + T("defaultFolder")));
       const name = `${fmtDate(now).replace(":", "")} ${sanitize(title)}`.slice(0, 120);
       this.state = {
-        poolPath: file.path, module, codeLang: pick(fm, "code_language", "code_sprache") || "", title, mode,
+        poolPath: file.path, module, aids: pool.aids || "", codeLang: pick(fm, "code_language", "code_sprache") || "", title, mode,
         lang: LANG, tasks: JSON.parse(JSON.stringify(tasks)), points, minutes,
         startedAt: now, endAt: now + minutes * 60000, answers: {}, flags: {}, current: 0,
         outPath: normalizePath(`${folder}/${name}.md`), submitted: false

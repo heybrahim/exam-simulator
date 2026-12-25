@@ -78,3 +78,6 @@
 .xs-st-mastered { color: #2e8b57; }
 .xs-st-ungraded { color: #c98a00; }
 .xs-st-never { color: var(--text-muted); }
+
+/* Allowed aids in the header */
+.xs-aids { font-size: .78em; color: #555; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
