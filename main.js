@@ -32,7 +32,7 @@ const STR = {
     noExam: "No exam running. Open the overview with the command \"Open overview\".",
     page: (a, b) => `Page ${a} of ${b}`,
     timeLeft: "Time left",
-    aidsLabel: "Aids: ",
+    aidsLabel: "Allowed aids: ",
     submitExam: "Submit exam",
     overview: "Overview",
     legend: "green = answered · yellow = partly · ⚑ = flagged",
@@ -83,7 +83,7 @@ const STR = {
     ptsMin: (p, m) => `${p} pts · ${m} min`,
     noTasks: "No tasks in this pool.", nothing: "Nothing to select.",
     reviewTitle: (d, n) => `Review ${d} (${n} due)`,
-    startText: (n, p, m, a) => `${n} task(s) · ${p} points · time limit ${m} min\n${a ? "Allowed aids: " + a + "." : "No aids."} The clock keeps running even if you close the tab or Obsidian.\nThe exam is submitted automatically when the time is up.`,
+    startText: (n, p, m, a) => `${n} task(s) · ${p} points · time limit ${m} min\n${a ? "Allowed aids: " + a : "No aids."} The clock keeps running even if you close the tab or Obsidian.\nThe exam is submitted automatically when the time is up.`,
     startOk: "Start exam",
     submitted: p => `Submitted. Grade the attempt in ${p}: fill in "Points earned" under every question.`,
     writeErr: "Exam Simulator: the attempt could not be saved, see the developer console.",
@@ -101,7 +101,7 @@ const STR = {
     noExam: "Keine laufende Klausur. Übersicht öffnen mit dem Befehl „Übersicht öffnen“.",
     page: (a, b) => `Seite ${a} von ${b}`,
     timeLeft: "Verbleibende Zeit",
-    aidsLabel: "Hilfsmittel: ",
+    aidsLabel: "Erlaubte Hilfsmittel: ",
     submitExam: "Klausur abgeben",
     overview: "Übersicht",
     legend: "grün = beantwortet · gelb = teilweise · ⚑ = markiert",
@@ -152,7 +152,7 @@ const STR = {
     ptsMin: (p, m) => `${p} P · ${m} Min.`,
     noTasks: "Keine Aufgaben im Pool.", nothing: "Nichts auszuwählen.",
     reviewTitle: (d, n) => `Wiederholung ${d} (${n} fällig)`,
-    startText: (n, p, m, a) => `${n} Aufgabe(n) · ${p} Punkte · Bearbeitungszeit ${m} Min.\n${a ? "Erlaubte Hilfsmittel: " + a + "." : "Keine Hilfsmittel."} Die Zeit läuft weiter, auch wenn du den Tab oder Obsidian schließt.\nBei Ablauf wird automatisch abgegeben.`,
+    startText: (n, p, m, a) => `${n} Aufgabe(n) · ${p} Punkte · Bearbeitungszeit ${m} Min.\n${a ? "Erlaubte Hilfsmittel: " + a : "Keine Hilfsmittel."} Die Zeit läuft weiter, auch wenn du den Tab oder Obsidian schließt.\nBei Ablauf wird automatisch abgegeben.`,
     startOk: "Klausur beginnen",
     submitted: p => `Abgegeben. Bewerten in ${p}: bei jeder Frage „Erreichte Punkte“ eintragen.`,
     writeErr: "Exam Simulator: Versuch konnte nicht gespeichert werden, siehe Entwicklerkonsole.",
@@ -205,6 +205,17 @@ function fmtClock(ms) {
 function stripComments(md) { return String(md || "").replace(/%%[\s\S]*?%%/g, "").trim(); }
 function sanitize(s) { return s.replace(/[\\/:*?"<>|#^\[\]]/g, "").replace(/\s+/g, " ").trim(); }
 function num(v, d) { const n = parseFloat(String(v ?? "").replace(",", ".")); return isNaN(n) ? d : n; }
+/* Append text to el, turning http(s) URLs into clickable links. */
+function linkify(el, text) {
+  const parts = String(text || "").split(/(https?:\/\/[^\s)>\]]+)/);
+  for (const part of parts) {
+    if (/^https?:\/\//.test(part)) {
+      const a = el.createEl("a", { text: part, href: part, cls: "external-link" });
+      a.setAttr("target", "_blank"); a.setAttr("rel", "noopener");
+    } else if (part) el.appendText(part);
+  }
+  return el;
+}
 function aidsOf(tasks, poolAids) {
   const set = [...new Set(tasks.map(t => t.examAids || poolAids || "").filter(Boolean))];
   return set.join(" / ");
@@ -314,7 +325,7 @@ class ConfirmModal extends Modal {
     const { contentEl } = this;
     contentEl.addClass("xs-modal");
     contentEl.createEl("h3", { text: this.t });
-    for (const p of this.x.split("\n")) contentEl.createEl("p", { text: p });
+    for (const p of this.x.split("\n")) linkify(contentEl.createEl("p"), p);
     const row = contentEl.createDiv("xs-modal-buttons");
     row.createEl("button", { text: T("cancel") }).onclick = () => this.close();
     const b = row.createEl("button", { text: this.ok, cls: "mod-cta" });
@@ -360,7 +371,7 @@ class ExamView extends ItemView {
     const brand = top.createDiv("xs-brand");
     brand.createDiv({ cls: "xs-logo", text: T("appName") });
     brand.createDiv({ cls: "xs-title", text: `${st.module ? st.module + " · " : ""}${st.title}` });
-    if (st.aids) brand.createDiv({ cls: "xs-aids", text: T("aidsLabel") + st.aids });
+    if (st.aids) linkify(brand.createDiv({ cls: "xs-aids" }), T("aidsLabel") + st.aids);
     top.createDiv("xs-mid").createDiv({ cls: "xs-page", text: T("page", st.current + 1, st.tasks.length) });
     const right = top.createDiv("xs-right");
     const timeBox = right.createDiv("xs-timebox");
@@ -502,7 +513,7 @@ class DashboardView extends ItemView {
       const withAids = p.pool.exams.filter(e => e.aids || p.pool.aids);
       if (withAids.length) {
         const ul = sec.createEl("ul", { cls: "xs-dash-aids" });
-        withAids.forEach(e => ul.createEl("li", { text: `${e.title}: ${T("aidsLabel")}${e.aids || p.pool.aids}` }));
+        withAids.forEach(e => linkify(ul.createEl("li"), `${e.title}: ${T("aidsLabel")}${e.aids || p.pool.aids}`));
       }
       const acts = sec.createDiv("xs-dash-actions");
       acts.createEl("button", { text: T("startReview", p.target), cls: "mod-cta" }).onclick = () => this.plugin.startReview(p.file);

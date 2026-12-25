@@ -80,6 +80,7 @@
 .xs-st-never { color: var(--text-muted); }
 
 /* Allowed aids in the header */
-.xs-aids { font-size: .78em; color: #555; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.xs-aids { font-size: .8em; color: #333; font-weight: 600; }
+.xs-aids a { color: #1d5fa8; }
 
 .xs-dash-aids { font-size: .85em; color: var(--text-muted); margin: 4px 0 8px; padding-left: 18px; }
