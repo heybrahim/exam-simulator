@@ -8,6 +8,7 @@
  *   ### Question 1.2 [10] {code}  -> monospace answer box, Tab inserts 4 spaces
  *   %% comments %% are hidden during the exam.
  * Optional frontmatter: order (position in the overview), hide_exams (comma-separated title prefixes to hide), aids (allowed aids shown at start).
+ * Per exam: a line "Aids: ..." directly below "# Exam:" overrides the pool aids for that exam.
  * German keywords (type: klausurpool, # Klausur:, modul, klausur_punkte, min_pro_punkt, ausgabe, reihenfolge, ausblenden, hilfsmittel) are accepted as well.
  *
  * Grading: fill in "Points earned: <n>" under every question of the attempt note (by hand or with an AI assistant).
@@ -204,6 +205,10 @@ function fmtClock(ms) {
 function stripComments(md) { return String(md || "").replace(/%%[\s\S]*?%%/g, "").trim(); }
 function sanitize(s) { return s.replace(/[\\/:*?"<>|#^\[\]]/g, "").replace(/\s+/g, " ").trim(); }
 function num(v, d) { const n = parseFloat(String(v ?? "").replace(",", ".")); return isNaN(n) ? d : n; }
+function aidsOf(tasks, poolAids) {
+  const set = [...new Set(tasks.map(t => t.examAids || poolAids || "").filter(Boolean))];
+  return set.join(" / ");
+}
 function pick(fm, ...keys) { for (const k of keys) if (fm[k] !== undefined && fm[k] !== null && String(fm[k]) !== "") return fm[k]; return undefined; }
 
 function parseFrontmatter(content) {
@@ -240,6 +245,7 @@ function parsePool(content, fallbackTitle) {
       q = { title: h[1], points: num(h[2], 0), code: !!h[3] || codeDefault, text: [] };
       task.questions.push(q); continue;
     }
+    if (exam && !task && (h = line.match(/^(?:Aids|Hilfsmittel)\s*:\s*(.+?)\s*$/i))) { exam.aids = h[1]; continue; }
     if (toggles % 2 === 1) inComment = true;
     pushText(line);
   }
@@ -250,6 +256,7 @@ function parsePool(content, fallbackTitle) {
       for (const qq of t.questions) qq.text = qq.text.join("\n").trim();
       t.points = t.questions.reduce((a, b) => a + b.points, 0);
       t.key = `${e.title}::${t.title}`;
+      t.examAids = e.aids || "";
     }
     e.points = e.tasks.reduce((a, b) => a + b.points, 0);
   }
@@ -492,6 +499,11 @@ class DashboardView extends ItemView {
       const never = p.rows.filter(r => !r.attempts).length;
       const sits = p.rows.filter(r => r.last !== null && r.last >= 95).length;
       h.createDiv({ cls: "xs-dash-kpi", text: T("kpi", p.rows.length, sits, due, never, p.ungraded.length) });
+      const withAids = p.pool.exams.filter(e => e.aids || p.pool.aids);
+      if (withAids.length) {
+        const ul = sec.createEl("ul", { cls: "xs-dash-aids" });
+        withAids.forEach(e => ul.createEl("li", { text: `${e.title}: ${T("aidsLabel")}${e.aids || p.pool.aids}` }));
+      }
       const acts = sec.createDiv("xs-dash-actions");
       acts.createEl("button", { text: T("startReview", p.target), cls: "mod-cta" }).onclick = () => this.plugin.startReview(p.file);
       acts.createEl("button", { text: T("startExam") }).onclick = () => this.plugin.chooseExam(p.file, "exam");
@@ -693,11 +705,11 @@ module.exports = class ExamSimulatorPlugin extends Plugin {
     if (mode === "exam") {
       const go = e => this.start(file, pool, e.title, e.tasks, pool.mpp, "exam");
       if (pool.exams.length === 1) return go(pool.exams[0]);
-      new PickModal(this.app, pool.exams, e => `${e.title} · ${T("tasksPts", e.tasks.length, e.points, Math.round(e.points * pool.mpp))}`, go, T("chooseExam")).open();
+      new PickModal(this.app, pool.exams, e => `${e.title} · ${T("tasksPts", e.tasks.length, e.points, Math.round(e.points * pool.mpp))}${(e.aids || pool.aids) ? " · " + T("aidsLabel") + (e.aids || pool.aids) : ""}`, go, T("chooseExam")).open();
     } else {
       const items = [];
       pool.exams.forEach(e => e.tasks.forEach(t => items.push({ e, t })));
-      new PickModal(this.app, items, i => `${i.e.title} · ${i.t.title} · ${T("ptsMin", i.t.points, Math.round(i.t.points * pool.mpp))}`,
+      new PickModal(this.app, items, i => `${i.e.title} · ${i.t.title} · ${T("ptsMin", i.t.points, Math.round(i.t.points * pool.mpp))}${(i.e.aids || pool.aids) ? " · " + T("aidsLabel") + (i.e.aids || pool.aids) : ""}`,
         i => this.start(file, pool, `${i.e.title} · ${i.t.title}`, [i.t], pool.mpp, "task"), T("chooseTask")).open();
     }
   }
@@ -730,14 +742,14 @@ module.exports = class ExamSimulatorPlugin extends Plugin {
     const points = tasks.reduce((a, b) => a + b.points, 0);
     const minutes = Math.round(points * mpp * 10) / 10;
     const module = pool.module || this.moduleName(file, pool.fm || {});
-    new ConfirmModal(this.app, `${module} · ${title}`, T("startText", tasks.length, points, minutes, pool.aids), T("startOk"), async () => {
+    new ConfirmModal(this.app, `${module} · ${title}`, T("startText", tasks.length, points, minutes, aidsOf(tasks, pool.aids)), T("startOk"), async () => {
       const now = Date.now();
       const base = file.parent && file.parent.path !== "/" ? file.parent.path + "/" : "";
       const fm = pool.fm || {};
       const folder = normalizePath(this.settings.outFolder || pick(fm, "output", "ausgabe") || (base + T("defaultFolder")));
       const name = `${fmtDate(now).replace(":", "")} ${sanitize(title)}`.slice(0, 120);
       this.state = {
-        poolPath: file.path, module, aids: pool.aids || "", codeLang: pick(fm, "code_language", "code_sprache") || "", title, mode,
+        poolPath: file.path, module, aids: aidsOf(tasks, pool.aids), codeLang: pick(fm, "code_language", "code_sprache") || "", title, mode,
         lang: LANG, tasks: JSON.parse(JSON.stringify(tasks)), points, minutes,
         startedAt: now, endAt: now + minutes * 60000, answers: {}, flags: {}, current: 0,
         outPath: normalizePath(`${folder}/${name}.md`), submitted: false

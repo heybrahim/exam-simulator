@@ -80,6 +80,8 @@ Optional frontmatter:
 | `aids: calculator, open book` | allowed aids, shown before the start and in the exam header |
 | `answer: code` / `code_language: java` | all answers as code / language for code blocks in attempts |
 
+Allowed aids per exam: put a line `Aids: calculator, open book` (or `Hilfsmittel: ...`) directly below the `# Exam:` heading. It overrides the pool value and is shown in the overview, the exam picker, before the start and in the header.
+
 Multiple choice: list the options as `a)`, `b)`, `c)` in the question text and type the letter into the answer box.
 
 German keywords work too: `type: klausurpool`, `# Klausur:`, `modul`, `klausur_punkte`, `min_pro_punkt`, `ausgabe`, `reihenfolge`, `ausblenden`, `hilfsmittel`.
