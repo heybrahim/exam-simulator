@@ -24,7 +24,7 @@ Most quiz plugins are flashcards with a timer. University exams are different: y
 
 **Manual**: download `main.js`, `manifest.json` and `styles.css` from the [latest release](../../releases/latest) into `<your vault>/.obsidian/plugins/exam-simulator/`, then enable the plugin.
 
-**BRAT**: add `BrahimOufoul/exam-simulator` in the BRAT plugin.
+**BRAT**: add `heybrahim/exam-simulator` in the BRAT plugin.
 
 ## Quick start
 
